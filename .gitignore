@@ -1,0 +1,15 @@
+.build/
+build/
+*.db
+*.csv
+__pycache__/
+*.pyc
+.DS_Store
+.swiftpm/
+
+# 密钥与本机配置绝不入库
+.env
+.env.*
+providers.json
+*.p12
+*.mobileprovision

@@ -1,0 +1,15 @@
+[
+  {
+    "id": "mock",
+    "name": "本机模拟",
+    "baseURL": "http://127.0.0.1:18765/v1",
+    "model": "mock-1",
+    "extraBody": { "thinking": { "type": "disabled" } }
+  },
+  {
+    "id": "mock-401",
+    "name": "本机模拟401",
+    "baseURL": "http://127.0.0.1:18765/fail401",
+    "model": "mock-1"
+  }
+]
