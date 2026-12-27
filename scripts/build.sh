@@ -47,7 +47,7 @@ else
     echo "提示：没有 Resources/AppIcon.icns，运行 swift scripts/make-icon.swift 生成"
 fi
 
-echo "==> 签名（身份: $SIGN_ID）"
+echo "==> 签名（身份: ${SIGN_ID}）"
 codesign --force --options runtime --sign "$SIGN_ID" "$APP"
 
 echo "==> 自检"
@@ -62,7 +62,7 @@ if [[ "${1:-}" == "--install" ]]; then
     if [[ -e "$DEST" ]]; then
         EXISTING="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DEST/Contents/Info.plist" 2>/dev/null || true)"
         if [[ "$EXISTING" != "$BUNDLE_ID" ]]; then
-            echo "FAIL: $DEST 已存在但不是 TransPerfect（$EXISTING），不覆盖"
+            echo "FAIL: $DEST 已存在但不是 TransPerfect（${EXISTING}），不覆盖"
             exit 1
         fi
         pkill -x TransPerfect 2>/dev/null || true

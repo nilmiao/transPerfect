@@ -258,6 +258,45 @@ final class TransCoreTests: XCTestCase {
         XCTAssertNotNil(make("https://api.deepseek.com"))
     }
 
+    func testLLMEndpointValidation() {
+        func provider(_ base: String) -> LLMProvider {
+            LLMProvider(id: "x", name: "X", baseURL: base, model: "m")
+        }
+        for base in ["http://localhost.evil.com", "http://127.0.0.1.evil.com",
+                     "http://user:pass@127.0.0.1:11434", "http://user@localhost",
+                     "https://localhost@evil.com", "https://@localhost", "http://example.com",
+                     "https://", "https://:443", "http://localhost:", "http://localhost:0",
+                     "http://localhost:65536", "http://localhost:-1", "https://example.com:abc"] {
+            let p = provider(base)
+            XCTAssertFalse(p.isLocal, base)
+            XCTAssertNil(LLMTranslate.endpoint(for: p), base)
+        }
+        for base in ["http://localhost:11434", "http://127.0.0.1:8080", "http://[::1]:11434",
+                     "HTTPS://LOCALHOST/"] {
+            let p = provider(base)
+            XCTAssertTrue(p.isLocal, base)
+            XCTAssertNotNil(LLMTranslate.endpoint(for: p), base)
+        }
+        let remote = provider("https://api.deepseek.com")
+        XCTAssertFalse(remote.isLocal)
+        XCTAssertNotNil(LLMTranslate.endpoint(for: remote))
+    }
+
+    func testLLMNormalizedOrigin() {
+        func origin(_ base: String) -> String? {
+            LLMProvider(id: "x", name: "X", baseURL: base, model: "m").normalizedOrigin
+        }
+        XCTAssertEqual(origin("HTTPS://API.DeepSeek.COM:443/v1/"), "https://api.deepseek.com:443")
+        XCTAssertEqual(origin("https://api.deepseek.com/"), "https://api.deepseek.com:443")
+        XCTAssertEqual(origin("http://LOCALHOST:80/"), "http://localhost:80")
+        XCTAssertEqual(origin("http://localhost"), "http://localhost:80")
+        XCTAssertEqual(origin("http://[::1]:11434"), "http://[::1]:11434")
+        XCTAssertNotEqual(origin("https://api.deepseek.com"), origin("https://api.openai.com"))
+        XCTAssertNotEqual(origin("https://api.deepseek.com"), origin("https://api.deepseek.com:8443"))
+        XCTAssertNil(origin("https://user@api.deepseek.com"))
+        XCTAssertNil(origin("https://api.deepseek.com:65536"))
+    }
+
     func testLLMStreamParsing() {
         XCTAssertEqual(LLMTranslate.parseStreamLine(#"data: {"choices":[{"index":0,"delta":{"content":"由于"}}]}"#), .delta("由于"))
         XCTAssertEqual(LLMTranslate.parseStreamLine(#"data:{"choices":[{"delta":{"content":"缺少"}}]}"#), .delta("缺少"))

@@ -247,7 +247,17 @@ final class LookupViewModel: ObservableObject {
         guard !provider.model.isEmpty else {
             return fail(sentence, "\(provider.name) 还没填模型名。菜单栏图标 > 编辑服务配置，填上 model 后再试。", log: "no_model")
         }
-        guard let key = Keychain.get(provider.id) ?? (provider.isLocal ? "" : nil) else {
+        guard LLMTranslate.endpoint(for: provider) != nil else {
+            return fail(sentence, "\(provider.name) 的接口地址不可用。地址必须是 https（本机服务除外），检查服务配置。", log: "bad_url")
+        }
+        let credential = Keychain.get(for: provider)
+        if credential.status == .needsConfirmation {
+            return fail(sentence, "接口地址已变更，为防止密钥泄漏已暂停发送，请在设置中重新保存密钥", log: "origin_mismatch")
+        }
+        if credential.status == .unavailable {
+            return fail(sentence, "无法读取或更新钥匙串中的密钥，请检查钥匙串权限后重试。", log: "keychain_error")
+        }
+        guard let key = credential.key ?? (provider.isLocal ? "" : nil) else {
             return fail(sentence, "还没有设置 \(provider.name) 的密钥。点菜单栏图标 > 设置密钥。", log: "no_key")
         }
         guard let request = LLMTranslate.request(provider: provider, apiKey: key, text: sentence) else {

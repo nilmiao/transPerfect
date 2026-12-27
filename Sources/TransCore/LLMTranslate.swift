@@ -54,10 +54,34 @@ public struct LLMProvider: Codable, Equatable, Sendable {
         self.id = id; self.name = name; self.baseURL = baseURL; self.model = model; self.extraBody = extraBody
     }
 
+    fileprivate var address: (components: URLComponents, host: String, port: Int)? {
+        let base = baseURL.trimmingCharacters(in: .whitespaces)
+        guard var components = URLComponents(string: base),
+              let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              components.user == nil, components.password == nil,
+              let host = components.host?.lowercased(), !host.isEmpty,
+              components.rangeOfPort == nil || components.port != nil else { return nil }
+        // Foundation 会把显式空端口当成省略端口，需检查原始地址的 authority。
+        guard let separator = base.range(of: "://") else { return nil }
+        let authority = base[separator.upperBound...].prefix { !"/?#".contains($0) }
+        guard authority.last != ":" else { return nil }
+        let port = components.port ?? (scheme == "https" ? 443 : 80)
+        guard (1...65535).contains(port) else { return nil }
+        components.scheme = scheme
+        return (components, host == "[::1]" ? "::1" : host, port)
+    }
+
+    public var normalizedOrigin: String? {
+        guard let address, let scheme = address.components.scheme,
+              let host = address.components.url?.host(percentEncoded: true)?.lowercased() else { return nil }
+        let formattedHost = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        return "\(scheme)://\(formattedHost):\(address.port)"
+    }
+
     /// 跑在本机的服务（如本地模型）不需要密钥。
     public var isLocal: Bool {
-        let base = baseURL.lowercased()
-        return ["http://localhost", "http://127.0.0.1", "https://localhost", "https://127.0.0.1"].contains { base.hasPrefix($0) }
+        guard let host = address?.host else { return false }
+        return ["localhost", "127.0.0.1", "::1"].contains(host)
     }
 
     /// 出厂预设。DeepSeek 的地址和模型名取自其官方文档（2026-12-13 核对）；
@@ -123,10 +147,13 @@ public enum LLMTranslate {
     """
 
     public static func endpoint(for provider: LLMProvider) -> URL? {
-        var base = provider.baseURL.trimmingCharacters(in: .whitespaces)
-        while base.hasSuffix("/") { base.removeLast() }
-        guard base.hasPrefix("https://") || base.hasPrefix("http://localhost") || base.hasPrefix("http://127.0.0.1") else { return nil }
-        return URL(string: base + "/chat/completions")
+        guard let address = provider.address,
+              address.components.scheme == "https" || provider.isLocal else { return nil }
+        var components = address.components
+        var path = components.percentEncodedPath
+        while path.hasSuffix("/") { path.removeLast() }
+        components.percentEncodedPath = path + "/chat/completions"
+        return components.url
     }
 
     public static func request(provider: LLMProvider, apiKey: String, text: String, timeout: TimeInterval = 15) -> URLRequest? {

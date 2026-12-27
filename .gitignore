@@ -13,3 +13,5 @@ __pycache__/
 providers.json
 *.p12
 *.mobileprovision
+*.key
+*.pem

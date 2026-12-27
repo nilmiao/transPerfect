@@ -172,7 +172,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let engine = Settings.engine
         for p in model.providers {
             var title = p.model.isEmpty ? "\(p.name)（未填模型名）" : "\(p.name) · \(p.model)"
-            if !p.isLocal && !Keychain.has(p.id) { title += "（未设置密钥）" }
+            switch Keychain.status(for: p) {
+            case .missing where !p.isLocal: title += "（未设置密钥）"
+            case .needsConfirmation: title += "（请重新保存密钥）"
+            case .unavailable: title += "（钥匙串不可用）"
+            default: break
+            }
             menu.addItem(engineItem(title, id: p.id, current: engine))
         }
         menu.addItem(engineItem("系统自带翻译（离线，需下载语言包）", id: Settings.engineSystem, current: engine))
@@ -278,18 +283,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         alert.messageText = "设置 \(provider.name) 的密钥"
         alert.informativeText = "密钥只保存在这台 Mac 的钥匙串里，请求时发给 \(provider.baseURL)。留空并点「保存」表示不改动。"
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        field.placeholderString = Keychain.has(id) ? "已设置，输入新的可替换" : "粘贴密钥"
+        let hasKey = Keychain.status(for: provider) != .missing
+        field.placeholderString = hasKey ? "已设置，输入新的可替换" : "粘贴密钥"
         alert.accessoryView = field
         alert.addButton(withTitle: "保存")
         alert.addButton(withTitle: "取消")
-        if Keychain.has(id) { alert.addButton(withTitle: "删除已存的密钥") }
+        if hasKey { alert.addButton(withTitle: "删除已存的密钥") }
         NSApp.activate(ignoringOtherApps: true)
         alert.window.initialFirstResponder = field
         switch alert.runModal() {
         case .alertFirstButtonReturn:
             let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !value.isEmpty else { return }
-            let ok = Keychain.set(value, for: id)
+            let ok = Keychain.set(value, for: provider)
+            if !ok {
+                let failure = NSAlert()
+                failure.messageText = "密钥保存失败"
+                failure.informativeText = "请检查接口地址和钥匙串权限后重试。"
+                failure.runModal()
+            }
             EventLog.shared.log("key", ["provider": id, "action": "set", "ok": ok ? 1 : 0])
         case .alertThirdButtonReturn:
             let ok = Keychain.delete(id)

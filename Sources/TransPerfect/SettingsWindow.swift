@@ -16,7 +16,7 @@ final class SettingsModel: ObservableObject {
     @Published var hotkeyDisplay = Settings.hotkey.display
     @Published var hotkeyWorking = true
     @Published var launchAtLogin = false
-    @Published var keyPresent: [String: Bool] = [:]
+    @Published var keyStatus: [String: Keychain.Status] = [:]
     @Published var notice: String?
     /// 当前标签页：0 通用，1 翻译服务，2 关于
     @Published var tab = 0
@@ -49,7 +49,7 @@ final class SettingsModel: ObservableObject {
     }
 
     func refreshKeys() {
-        keyPresent = Dictionary(uniqueKeysWithValues: providers.map { ($0.id, Keychain.has($0.id)) })
+        keyStatus = Dictionary(providers.map { ($0.id, Keychain.status(for: $0)) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// 服务列表在界面里被改动后写回文件。
@@ -219,7 +219,10 @@ private struct ServicesTab: View {
             }
         }
         .padding(16)
-        .onChange(of: model.providers) { _, _ in model.providersEdited() }
+        .onChange(of: model.providers) { old, new in
+            model.providersEdited()
+            if old.map(\.normalizedOrigin) != new.map(\.normalizedOrigin) { model.refreshKeys() }
+        }
     }
 }
 
@@ -234,13 +237,13 @@ private struct ProviderDetail: View {
             field("模型", text: $provider.model, prompt: "这家服务的模型名")
             HStack(spacing: 10) {
                 Text("密钥").frame(width: 62, alignment: .trailing).foregroundStyle(.secondary)
-                if provider.isLocal {
+                let status = model.keyStatus[provider.id] ?? .missing
+                if provider.isLocal && status == .missing {
                     Text("本机服务，不需要密钥").foregroundStyle(.secondary)
                 } else {
-                    Label(model.keyPresent[provider.id] == true ? "已保存在钥匙串" : "还没设置",
-                          systemImage: model.keyPresent[provider.id] == true ? "checkmark.seal.fill" : "exclamationmark.circle")
-                        .foregroundStyle(model.keyPresent[provider.id] == true ? Color.green : Color.orange)
-                    Button(model.keyPresent[provider.id] == true ? "更换…" : "设置…") { model.editKey(provider.id) }
+                    Label(keyLabel(status), systemImage: status == .ready ? "checkmark.seal.fill" : "exclamationmark.circle")
+                        .foregroundStyle(status == .ready ? Color.green : Color.orange)
+                    Button(status == .missing ? "设置…" : "更换…") { model.editKey(provider.id) }
                 }
                 Spacer()
             }
@@ -261,6 +264,15 @@ private struct ProviderDetail: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func keyLabel(_ status: Keychain.Status) -> String {
+        switch status {
+        case .missing: return "还没设置"
+        case .ready: return "已保存在钥匙串"
+        case .needsConfirmation: return "请确认接口地址并重新保存密钥"
+        case .unavailable: return "无法读取钥匙串"
+        }
     }
 
     private func field(_ label: String, text: Binding<String>, prompt: String) -> some View {
